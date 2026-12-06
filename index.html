@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DanzLyrics</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#02030a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DanzLyrics">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#02030a;--bar:#2f5fe0;--pink:#ff3d6e;--cyan:#22e3f0;--ink:#e8ecff;--mute:#8a94b8;--panel:#0d1122;--line:#222a4a;--f:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);color-scheme:dark}
+*{box-sizing:border-box}
+#setup{max-width:520px;margin:0 auto;padding:22px 18px;display:flex;flex-direction:column;gap:14px;min-height:100%}
+h1{font-size:22px;margin:0;line-height:1.3;text-shadow:-1.5px 0 var(--cyan),1.5px 0 var(--pink)}
+p{margin:0;color:var(--mute);font-size:13px;line-height:1.6;font-weight:400}
+textarea{width:100%;min-height:32vh;resize:vertical;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font:700 14px/1.6 var(--f)}
+textarea:focus,button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:6px;font-weight:400}
+input[type=number]{width:96px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px;font:700 14px var(--f)}
+input[type=file]{font:400 12px var(--f);color:var(--mute);max-width:100%}
+button{font:700 15px var(--f);border:0;border-radius:10px;padding:13px 16px;background:var(--bar);color:#fff;cursor:pointer}
+button.sec{background:var(--panel);border:1px solid var(--line);color:var(--ink)}
+#msg{color:var(--cyan);font-size:13px;min-height:1.2em;font-weight:400}
+#msg.err{color:var(--pink)}
+#stage{position:fixed;inset:0;background:var(--bg);display:none;touch-action:manipulation}
+#cv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#rb{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:14px;color:var(--pink);font:700 13px var(--f);display:none}
+#tools{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:none;gap:10px;justify-content:center;flex-wrap:wrap;padding:0 12px;z-index:5}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:90%;background:var(--panel);border:1px solid var(--line);color:var(--ink);font:400 13px/1.5 var(--f);padding:10px 14px;border-radius:10px;display:none;z-index:6}
+</style>
+</head>
+<body>
+<main id="setup">
+  <h1>DanzLyrics</h1>
+  <p>Tempel liriknya apa adanya, satu baris lirik untuk satu baris animasi. Teks tidak diubah, hanya diketik mengikuti waktu lagunya.</p>
+  <textarea id="src" spellcheck="false" placeholder="Tempel lirik di sini"></textarea>
+  <label>Audio lagu (pilih video atau lagu yang sama dengan videomu)<input id="aud" type="file" accept="audio/*,video/*"></label>
+  <div class="row">
+    <label>Geser teks (detik)<input id="off" type="number" step="0.1" value="0"></label>
+    <label>Durasi tanpa audio (detik)<input id="dur" type="number" min="6" max="300" value="33"></label>
+  </div>
+  <p>Kalau teks terasa terlalu cepat, isi geser dengan angka plus (misalnya 0.3). Kalau terlalu lambat, isi dengan angka minus.</p>
+  <div id="msg" role="status"></div>
+  <button id="go">Mulai animasi</button>
+  <button id="rec" class="sec">Rekam dan unduh video</button>
+  <p>Rekam memutar animasi sambil merekamnya, selama lagunya. Jangan tutup atau pindah layar saat merekam. Hasilnya berupa file MP4 atau WebM.</p>
+</main>
+
+<section id="stage" aria-label="Animasi lirik">
+  <canvas id="cv" width="720" height="1280"></canvas>
+  <div id="rb">● Merekam, jangan tutup layar</div>
+</section>
+<div id="tools"><button class="sec" id="again">Ulangi</button><button id="dl">Unduh video</button><button class="sec" id="back">Ubah lirik</button></div>
+<div id="toast" role="status"></div>
+<audio id="au"></audio>
+
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var setup=$('setup'),stage=$('stage'),tools=$('tools'),au=$('au'),cv=$('cv'),g=cv.getContext('2d');
+var CW=720,CH=1280,FS=48,LH=94,FAM='"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace',FONT='700 '+FS+'px '+FAM;
+var PRESET=[[1.72,6.47],[7.97,12.9],[14.4,19.16],[20.66,24.59],[26.52,28.47],[30.09,0]];
+var hasF='filter' in g,canRec=typeof MediaRecorder!=='undefined'&&!!cv.captureStream;
+var lines=[],tl=[],fullW=[],maxW=0,T0=0,off=0,clk=0,last=0,raf,paused=false,done=false,recOn=false;
+var mr,chunks,blob=null,actx,adest,dl=1,tt;
+
+if(!canRec){$('rec').style.display='none';$('dl').style.display='none'}
+
+function toast(m){var t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(function(){t.style.display='none'},6000)}
+function lyricLines(){return $('src').value.split(/\r?\n/).map(function(s){return s.replace(/\s+$/,'')}).filter(function(s){return s.trim()})}
+function hint(){
+  var n=lyricLines().length,m=$('msg');m.className='';
+  if(!n){m.textContent='';return}
+  m.textContent=n===6?'6 baris: waktu ketikan mengikuti lagu di videomu.':n+' baris: waktu dibagi mengikuti panjang tiap baris (waktu pas tersedia untuk 6 baris).';
+}
+$('src').addEventListener('input',hint);
+$('aud').addEventListener('change',function(e){
+  var f=e.target.files[0];if(!f)return;
+  au.src=URL.createObjectURL(f);
+  au.onloadedmetadata=function(){if(isFinite(au.duration))$('dur').value=Math.round(au.duration)};
+});
+
+function timeline(){
+  var n=lines.length,D=(au.src&&isFinite(au.duration))?au.duration:(+$('dur').value||33),a=[];
+  if(n===6){a=PRESET.map(function(p){return[p[0],p[1]]});a[5][1]=Math.max(D,a[5][0]+2);return a}
+  var tot=lines.join('').length,gap=.8,s=1.5,avail=Math.max(3,D-s-.5-gap*(n-1));
+  lines.forEach(function(l){var d=avail*l.length/tot;a.push([s,s+d]);s+=d+gap});
+  return a;
+}
+
+function ez(x){x=Math.max(0,Math.min(1,x));return x<.5?2*x*x:1-Math.pow(-2*x+2,2)/2}
+function lr(a,b,u){return a+(b-a)*u}
+function wd(s){return g.measureText(s).width}
+
+function render(t){
+  var n=lines.length,i=-1,j;
+  for(j=0;j<n;j++)if(t>=tl[j][0])i=j;
+  var I=Math.max(i,0),nc=0,e=ez((t-tl[I][0])/.3);
+  if(i>=0)nc=Math.round(lines[I].length*Math.max(0,Math.min(1,(t-tl[I][0])/(tl[I][1]-tl[I][0]))));
+  var u=ez((t-T0)/1.8),fi=I>0?(I-1)+e:0;
+  g.font=FONT;
+  var xA=Math.min(0,CW*.8-wd(lines[I].slice(0,nc))),xP=I>0?Math.min(0,CW*.8-fullW[I-1]):0,x=I>0?lr(xP,xA,e):xA;
+  var s=Math.min(1,CW*.88/maxW),txA=CW*.06+x,tyA=CH*.5-fi*LH-LH/2,tyF=Math.max(CH*.1,(CH-n*LH*s)/2);
+  var sc=lr(1,s,u),tx=lr(txA,CW*.06,u),ty=lr(tyA,tyF,u);
+  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.shadowBlur=0;if(hasF)g.filter='none';
+  g.fillStyle='#02030a';g.fillRect(0,0,CW,CH);
+  g.save();
+  g.translate(CW*.5,CH*.55);g.rotate(-.0698*(1-u));var ws=lr(1.12,1,u);g.scale(ws,ws);g.translate(-CW*.5,-CH*.55);
+  g.translate(tx,ty);g.scale(sc,sc);
+  if(u<1){
+    g.fillStyle='#2f5fe0';
+    g.globalAlpha=.16*(1-u);g.fillRect(-1500,fi*LH-14,5000,LH+28);
+    g.globalAlpha=1-u;g.fillRect(-1500,fi*LH,5000,LH);
+    g.globalAlpha=1;
+  }
+  g.textBaseline='middle';g.font=FONT;
+  for(j=0;j<n;j++){
+    var txt=j<I?lines[j]:(j===I?lines[j].slice(0,nc):'');
+    if(!txt&&j!==I)continue;
+    var d=(fi-j)*(1-u),al=d<=0?1:Math.max(.3,1-d*.17),bl=d<=0?0:Math.min(d,5)*3,y=j*LH+LH/2,x0=0,k=0;
+    g.globalAlpha=(!hasF&&bl>0)?al*.6:al;
+    if(hasF&&bl>.4)g.filter='blur('+bl.toFixed(1)+'px)';
+    txt.split(/(\s+)/).forEach(function(tok){
+      if(!tok)return;
+      if(!/^\s+$/.test(tok)){
+        var col=(k++%2)?'#22e3f0':'#ff3d6e';
+        g.fillStyle=col;
+        if(bl<1){g.shadowColor=col;g.shadowBlur=18}else g.shadowBlur=0;
+        g.fillText(tok,x0,y);
+      }
+      x0+=wd(tok);
+    });
+    g.shadowBlur=0;if(hasF)g.filter='none';g.globalAlpha=1;
+    if(j===I&&u<.02&&Math.floor(t/.45)%2===0){g.fillStyle='#fff';g.fillRect(x0+FS*.06,y-FS*.55,FS*.1,FS*1.1)}
+  }
+  if(u>0){g.globalAlpha=u;g.fillStyle='#8a94b8';g.font='700 '+Math.round(FS*.52)+'px '+FAM;g.fillText('♪ DanzLyrics.lrc',0,-LH*.55);g.globalAlpha=1}
+  g.restore();
+  g.font='700 28px '+FAM;g.textAlign='right';g.textBaseline='top';
+  var bx=CW-28,by=48,tag='♪ DanzLyrics';
+  g.fillStyle='#22e3f0';g.fillText(tag,bx-2.5,by);g.fillStyle='#ff3d6e';g.fillText(tag,bx+2.5,by);g.fillStyle='#fff';g.fillText(tag,bx,by);
+  g.textAlign='left';
+}
+
+function startRec(cb){
+  var cs=cv.captureStream(30);
+  if(au.src){try{
+    if(!actx){actx=new(window.AudioContext||window.webkitAudioContext)();var sn=actx.createMediaElementSource(au);adest=actx.createMediaStreamDestination();sn.connect(adest);sn.connect(actx.destination)}
+    actx.resume();adest.stream.getAudioTracks().forEach(function(t){cs.addTrack(t)});
+  }catch(err){}}
+  var T=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'],mt='',k;
+  for(k=0;k<T.length;k++){if(MediaRecorder.isTypeSupported(T[k])){mt=T[k];break}}
+  chunks=[];
+  mr=new MediaRecorder(cs,mt?{mimeType:mt,videoBitsPerSecond:4000000}:{videoBitsPerSecond:4000000});
+  mr.ondataavailable=function(ev){if(ev.data&&ev.data.size)chunks.push(ev.data)};
+  mr.onstop=function(){blob=new Blob(chunks,{type:mr.mimeType||mt||'video/webm'});recDone()};
+  mr.onstart=cb;
+  mr.start(500);
+}
+
+function recDone(){
+  $('rb').style.display='none';au.pause();
+  $('dl').textContent='Simpan video';tools.style.display='flex';
+  toast('Video siap. Tekan Simpan video.');
+}
+
+function start(record){
+  lines=lyricLines();
+  if(!lines.length){var m=$('msg');m.className='err';m.textContent='Tempel liriknya dulu.';return}
+  recOn=!!record;blob=null;done=false;paused=false;clk=0;
+  $('dl').textContent='Unduh video';
+  tl=timeline();off=+$('off').value||0;T0=tl[lines.length-1][1]+1;
+  setup.style.display='none';stage.style.display='block';tools.style.display='none';
+  $('rb').style.display=recOn?'block':'none';
+  if(recOn&&!au.src)toast('Tidak ada audio dipilih, video hasil tanpa suara.');
+  if(au.src){au.pause();au.currentTime=0}
+  document.fonts.load(FONT).catch(function(){}).then(function(){
+    g.font=FONT;fullW=lines.map(wd);maxW=Math.max.apply(null,fullW);
+    render(-1);
+    var go=function(){
+      if(au.src)au.play().catch(function(){});
+      cancelAnimationFrame(raf);last=performance.now();raf=requestAnimationFrame(tick);
+    };
+    if(recOn)startRec(go);else go();
+  });
+}
+
+function finish(){
+  done=true;au.pause();
+  if(recOn&&mr&&mr.state!=='inactive'){mr.stop();return}
+  tools.style.display='flex';
+}
+
+function tick(ts){
+  var dt=Math.min(.1,(ts-last)/1000);last=ts;
+  if(!paused){
+    if(au.src&&!au.paused&&!au.ended)clk=au.currentTime;else clk+=dt;
+    var t=clk-off;render(t);
+    if(t>=T0+(recOn?3.3:2)){finish();return}
+  }
+  raf=requestAnimationFrame(tick);
+}
+
+stage.addEventListener('click',function(e){
+  if(recOn||done)return;
+  paused=!paused;
+  tools.style.display=paused?'flex':'none';
+  if(au.src){if(paused)au.pause();else au.play().catch(function(){})}
+});
+$('again').addEventListener('click',function(){tools.style.display='none';start(false)});
+$('back').addEventListener('click',function(){
+  cancelAnimationFrame(raf);au.pause();tools.style.display='none';stage.style.display='none';setup.style.display='flex';
+});
+$('go').addEventListener('click',function(){start(false)});
+$('rec').addEventListener('click',function(){start(true)});
+$('dl').addEventListener('click',function(){
+  if(!blob){tools.style.display='none';start(true);return}
+  var a=document.createElement('a'),u=URL.createObjectURL(blob);
+  a.href=u;a.download='DanzLyrics.'+(blob.type.indexOf('mp4')>-1?'mp4':'webm');
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(u)},60000);
+  toast('Video disimpan ke folder unduhan.');
+});
+if('serviceWorker' in navigator){addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}
+})();
+</script>
+</body>
+</html>
